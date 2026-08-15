@@ -1,11 +1,9 @@
-//! Shell-history parsing and scoring.
+//! Bash-history parsing and scoring.
 //!
-//! Supports bash (`~/.bash_history`, plain lines) and zsh
-//! (`~/.zsh_history`, `: <timestamp>:<dur>;<command>` extended format).
-//!
-//! Each unique command line gets a score combining how often it appears
-//! (frequency) and how recently (position toward the end of the file). More
-//! recent entries weigh more so the tool tracks what you're doing *now*.
+//! Reads `~/.bash_history` (one command per line) and scores each unique
+//! command by how often it appears (frequency) and how recently (position
+//! toward the end of the file). More recent entries weigh more so the tool
+//! tracks what you're doing *now*.
 
 use std::path::Path;
 
@@ -16,34 +14,11 @@ pub struct HistEntry {
     pub score: f64,
 }
 
-/// Collect and score commands from whichever history files exist.
+/// Collect and score commands from `~/.bash_history`.
 pub fn collect(home: &Path) -> Vec<HistEntry> {
-    let mut lines: Vec<String> = Vec::new();
-
-    // zsh extended history uses a leading `: ts:dur;cmd` — strip that prefix.
-    let zsh = read_or_empty(&home.join(".zsh_history"));
-    for raw in zsh.lines() {
-        lines.push(strip_zsh_prefix(raw).to_string());
-    }
-
-    // bash history is one command per line, plain.
     let bash = read_or_empty(&home.join(".bash_history"));
-    for raw in bash.lines() {
-        lines.push(raw.to_string());
-    }
-
+    let lines: Vec<String> = bash.lines().map(|s| s.to_string()).collect();
     score(lines)
-}
-
-/// zsh extended format: `: 1700000000:0;git status`. Return the command part.
-/// Plain lines (no matching prefix) are returned unchanged.
-fn strip_zsh_prefix(line: &str) -> &str {
-    if let Some(rest) = line.strip_prefix(": ") {
-        if let Some(idx) = rest.find(';') {
-            return &rest[idx + 1..];
-        }
-    }
-    line
 }
 
 /// Turn an ordered list of history lines into scored unique entries.
@@ -78,16 +53,6 @@ fn score(lines: Vec<String>) -> Vec<HistEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn strips_zsh_extended_prefix() {
-        assert_eq!(strip_zsh_prefix(": 1700000000:0;git status"), "git status");
-    }
-
-    #[test]
-    fn leaves_plain_lines() {
-        assert_eq!(strip_zsh_prefix("git status"), "git status");
-    }
 
     #[test]
     fn frequency_and_recency() {

@@ -105,7 +105,7 @@ fn main() {
     let args = parse_args();
 
     // Completion mode: an empty prefix means an empty command line — show no
-    // ghost text at all, exactly like zsh-autosuggestions.
+    // ghost text at all.
     if args.complete && args.prefix.trim().is_empty() {
         return;
     }
