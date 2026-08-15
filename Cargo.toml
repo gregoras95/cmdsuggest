@@ -1,0 +1,14 @@
+[package]
+name = "cmdsuggest"
+version = "0.1.0"
+edition = "2021"
+description = "Suggests terminal commands from shell history and directory context"
+
+[[bin]]
+name = "cmdsuggest"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+strip = true
+opt-level = "z"

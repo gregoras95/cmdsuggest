@@ -1,0 +1,38 @@
+# cmdsuggest — bash widget
+#
+# Bind a key to pull command suggestions based on your history + current
+# directory, using the current line as a prefix filter. The chosen suggestion is
+# placed on the command line; it is NOT executed — press Enter yourself.
+#
+# Install: source this file from ~/.bashrc, e.g.
+#   source /path/to/cmdsuggest.bash
+# Optionally set CMDSUGGEST_BIN to the binary path (defaults to `cmdsuggest`
+# on PATH).
+
+: "${CMDSUGGEST_BIN:=cmdsuggest}"
+
+# Accept the single top suggestion for the current line.
+_cmdsuggest_accept() {
+  local suggestion
+  suggestion="$("${CMDSUGGEST_BIN}" --limit 1 -- "$READLINE_LINE" 2>/dev/null | head -n1)"
+  if [[ -n "$suggestion" ]]; then
+    READLINE_LINE="$suggestion"
+    READLINE_POINT=${#READLINE_LINE}
+  fi
+}
+
+# fzf picker over the full suggestion list.
+_cmdsuggest_pick() {
+  command -v fzf >/dev/null 2>&1 || return
+  local suggestion
+  suggestion="$("${CMDSUGGEST_BIN}" --limit 30 -- "$READLINE_LINE" 2>/dev/null \
+    | fzf --height=40% --reverse --prompt='cmd> ' --query="$READLINE_LINE")"
+  if [[ -n "$suggestion" ]]; then
+    READLINE_LINE="$suggestion"
+    READLINE_POINT=${#READLINE_LINE}
+  fi
+}
+
+# Default bindings: Ctrl-Space = accept top, Ctrl-G = fzf picker.
+bind -x '"\C- ": _cmdsuggest_accept' 2>/dev/null
+bind -x '"\C-g": _cmdsuggest_pick'   2>/dev/null
