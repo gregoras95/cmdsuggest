@@ -57,6 +57,38 @@ pub fn merge(
     out
 }
 
+/// Pick the single best full command that starts with `prefix`, for inline
+/// ghost text. History wins over context here: an inline suggestion should echo
+/// what you actually typed before, so we only fall back to a context command
+/// when no history entry matches the prefix. Returns None if nothing matches or
+/// the only match equals the prefix (no tail to ghost).
+pub fn complete_best(
+    hist: Vec<HistEntry>,
+    ctx_cmds: Vec<String>,
+    prefix: &str,
+) -> Option<String> {
+    let prefix = prefix.trim();
+    if prefix.is_empty() {
+        return None;
+    }
+
+    // History first: highest-scored entry (already sorted desc by collect, but
+    // don't rely on it) that starts with the prefix and is longer than it.
+    let hist_best = hist
+        .into_iter()
+        .filter(|e| e.command.starts_with(prefix) && e.command != prefix)
+        .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
+    if let Some(e) = hist_best {
+        return Some(e.command);
+    }
+
+    // Context fallback: first context command matching the prefix (lists are
+    // pre-ordered best-first).
+    ctx_cmds
+        .into_iter()
+        .find(|c| c.starts_with(prefix) && c != prefix)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +134,45 @@ mod tests {
             10,
         );
         assert_eq!(out[0].command, "cargo build");
+    }
+
+    #[test]
+    fn complete_prefers_history_over_context() {
+        let got = complete_best(
+            vec![h("git commit -m wip", 5.0)],
+            vec!["git status".into()],
+            "git ",
+        );
+        assert_eq!(got.as_deref(), Some("git commit -m wip"));
+    }
+
+    #[test]
+    fn complete_falls_back_to_context() {
+        let got = complete_best(vec![], vec!["cargo build".into()], "cargo b");
+        assert_eq!(got.as_deref(), Some("cargo build"));
+    }
+
+    #[test]
+    fn complete_empty_prefix_none() {
+        let got = complete_best(vec![h("ls", 1.0)], vec![], "");
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn complete_no_tail_none() {
+        // Only match equals the prefix exactly — nothing to ghost.
+        let got = complete_best(vec![h("ls", 1.0)], vec![], "ls");
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn complete_picks_highest_scored_history() {
+        let got = complete_best(
+            vec![h("git push", 2.0), h("git pull", 9.0)],
+            vec![],
+            "git p",
+        );
+        assert_eq!(got.as_deref(), Some("git pull"));
     }
 
     #[test]

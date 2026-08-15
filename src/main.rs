@@ -7,6 +7,8 @@
 //! Usage:
 //!   cmdsuggest [PREFIX]        print suggestions, optionally filtered by PREFIX
 //!   cmdsuggest --limit N       cap number of suggestions (default 10)
+//!   cmdsuggest --complete P    print ONE best full command starting with P
+//!                              (for inline ghost text; empty P prints nothing)
 //!   cmdsuggest --help
 
 use std::env;
@@ -23,11 +25,15 @@ use rank::Suggestion;
 struct Args {
     prefix: String,
     limit: usize,
+    /// Completion mode: print exactly one full command starting with the prefix,
+    /// for inline ghost text. Empty prefix prints nothing.
+    complete: bool,
 }
 
 fn parse_args() -> Args {
     let mut prefix = String::new();
     let mut limit = 10usize;
+    let mut complete = false;
     let mut args = env::args().skip(1);
     let mut positional_only = false;
 
@@ -40,6 +46,9 @@ fn parse_args() -> Args {
             "--help" | "-h" => {
                 print_help();
                 process::exit(0);
+            }
+            "--complete" | "-c" => {
+                complete = true;
             }
             "--" => {
                 // Everything after `--` is a positional prefix, even if it
@@ -61,7 +70,11 @@ fn parse_args() -> Args {
         }
     }
 
-    Args { prefix, limit }
+    Args {
+        prefix,
+        limit,
+        complete,
+    }
 }
 
 /// Append a positional token to the prefix, space-separated.
@@ -91,6 +104,12 @@ fn print_help() {
 fn main() {
     let args = parse_args();
 
+    // Completion mode: an empty prefix means an empty command line — show no
+    // ghost text at all, exactly like zsh-autosuggestions.
+    if args.complete && args.prefix.trim().is_empty() {
+        return;
+    }
+
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = home_dir();
 
@@ -101,7 +120,16 @@ fn main() {
     let ctx = context::detect(&cwd);
     let ctx_cmds = context::suggestions(&ctx);
 
-    // 3. Merge + rank into a single ordered list.
+    if args.complete {
+        // Exactly one line, or nothing. The shell strips the typed prefix and
+        // shows the remaining tail as dimmed ghost text. History-first ranking.
+        if let Some(command) = rank::complete_best(hist, ctx_cmds, &args.prefix) {
+            println!("{command}");
+        }
+        return;
+    }
+
+    // 3. Merge + rank into a single ordered list (list / picker mode).
     let suggestions = rank::merge(hist, ctx_cmds, &args.prefix, args.limit);
 
     for Suggestion { command, .. } in suggestions {
