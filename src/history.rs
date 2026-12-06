@@ -1,6 +1,7 @@
 //! Bash-history parsing and scoring.
 //!
-//! Reads `~/.bash_history` (one command per line) and scores each unique
+//! Reads the bash history file (`$HISTFILE`, default `~/.bash_history`; one
+//! command per line) and scores each unique
 //! command by how often it appears (frequency) and how recently (position
 //! toward the end of the file). More recent entries weigh more so the tool
 //! tracks what you're doing *now*.
@@ -14,9 +15,9 @@ pub struct HistEntry {
     pub score: f64,
 }
 
-/// Collect and score commands from `~/.bash_history`.
-pub fn collect(home: &Path) -> Vec<HistEntry> {
-    let bash = read_or_empty(&home.join(".bash_history"));
+/// Collect and score commands from the history file at `path`.
+pub fn collect(path: &Path) -> Vec<HistEntry> {
+    let bash = read_or_empty(path);
     let lines: Vec<String> = bash.lines().map(|s| s.to_string()).collect();
     score(lines)
 }

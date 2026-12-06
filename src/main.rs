@@ -9,9 +9,15 @@
 //!   cmdsuggest --limit N       cap number of suggestions (default 10)
 //!   cmdsuggest --complete P    print ONE best full command starting with P
 //!                              (for inline ghost text; empty P prints nothing)
+//!   cmdsuggest --histfile P    history file (default $HISTFILE, ~/.bash_history)
+//!   cmdsuggest --log P         run log (default $CMDSUGGEST_LOG,
+//!                              ~/.local/share/cmdsuggest/log)
+//!   cmdsuggest --ignore PATS   colon-separated globs never to suggest
+//!                              (default $CMDSUGGEST_IGNORE)
 //!   cmdsuggest init bash       print the bash integration, for
 //!                              eval "$(cmdsuggest init bash)" in ~/.bashrc
 //!   cmdsuggest setup           add that line to ~/.bashrc (--uninstall removes)
+//!   cmdsuggest update          reinstall the latest release over this binary
 //!   cmdsuggest --help
 
 use std::env;
@@ -21,7 +27,10 @@ use std::process;
 
 mod context;
 mod history;
+mod ignore;
+mod paths;
 mod rank;
+mod runlog;
 
 use rank::Suggestion;
 
@@ -36,12 +45,17 @@ struct Args {
     /// Completion mode: print exactly one full command starting with the prefix,
     /// for inline ghost text. Empty prefix prints nothing.
     complete: bool,
+    /// Empty means: fall back to the environment, then the default.
+    histfile: String,
+    log: String,
+    ignore: String,
 }
 
 fn parse_args() -> Args {
     let mut prefix = String::new();
     let mut limit = 10usize;
     let mut complete = false;
+    let (mut histfile, mut log, mut ignore) = (String::new(), String::new(), String::new());
     let mut args = env::args().skip(1);
     let mut positional_only = false;
 
@@ -66,6 +80,9 @@ fn parse_args() -> Args {
             "--limit" | "-n" => {
                 limit = args.next().and_then(|v| v.parse().ok()).unwrap_or(limit);
             }
+            "--histfile" => histfile = args.next().unwrap_or_default(),
+            "--log" => log = args.next().unwrap_or_default(),
+            "--ignore" => ignore = args.next().unwrap_or_default(),
             other => {
                 // First non-flag positional is treated as the prefix. Extra
                 // positionals are joined with a space (user may have typed a
@@ -79,7 +96,18 @@ fn parse_args() -> Args {
         prefix,
         limit,
         complete,
+        histfile,
+        log,
+        ignore,
     }
+}
+
+/// The flag value, else the environment variable, else None.
+fn flag_or_env(flag: &str, var: &str) -> Option<String> {
+    if !flag.is_empty() {
+        return Some(flag.to_string());
+    }
+    env::var(var).ok().filter(|v| !v.is_empty())
 }
 
 /// Append a positional token to the prefix, space-separated.
@@ -100,11 +128,17 @@ fn print_help() {
          \tcmdsuggest [PREFIX]        print suggestions (optionally filtered by PREFIX)\n\
          \tcmdsuggest --limit N       cap number of suggestions (default 10)\n\
          \tcmdsuggest --complete -- P print one best full command starting with P\n\
+         \tcmdsuggest --histfile P    history file (default $HISTFILE, ~/.bash_history)\n\
+         \tcmdsuggest --log P         run log (default $CMDSUGGEST_LOG,\n\
+         \t                             ~/.local/share/cmdsuggest/log)\n\
+         \tcmdsuggest --ignore PATS   colon-separated globs never to suggest\n\
+         \t                             (default $CMDSUGGEST_IGNORE)\n\
          \tcmdsuggest init bash       print bash setup; in ~/.bashrc:\n\
          \t                             eval \"$(cmdsuggest init bash)\"\n\
          \t           [--picker]       also bind Ctrl-Space (accept) and Ctrl-G (fzf)\n\
          \tcmdsuggest setup [--picker] add the init line to ~/.bashrc (once)\n\
          \tcmdsuggest setup --uninstall remove it again\n\
+         \tcmdsuggest update [--version vX.Y.Z] reinstall the latest release\n\
          \tcmdsuggest --help\n\
          \n\
          Output is one command per line, best first. Intended to be wired to a\n\
@@ -122,6 +156,10 @@ fn main() {
         run_setup(&argv[1..]);
         return;
     }
+    if argv.first().map(String::as_str) == Some("update") {
+        run_update(&argv[1..]);
+        return;
+    }
 
     let args = parse_args();
 
@@ -134,17 +172,34 @@ fn main() {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let home = home_dir();
 
-    // 1. History-based candidates (frequency + recency weighted).
-    let hist = history::collect(&home);
+    let histfile = flag_or_env(&args.histfile, "HISTFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".bash_history"));
+    let log_path = flag_or_env(&args.log, "CMDSUGGEST_LOG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_log(&home));
+    let ignore =
+        ignore::Ignore::new(&flag_or_env(&args.ignore, "CMDSUGGEST_IGNORE").unwrap_or_default());
+
+    // 1. History-based candidates (frequency + recency weighted), with the
+    // run log folded in: this directory first, never-succeeded dropped.
+    let log = runlog::load(&log_path, &cwd);
+    let hist = rank::apply_log(history::collect(&histfile), &log, &ignore);
 
     // 2. Directory-context candidates (git repo, Cargo.toml, package.json, ...).
     let ctx = context::detect(&cwd);
-    let ctx_cmds = context::suggestions(&ctx);
+    let ctx_cmds: Vec<String> = context::suggestions(&ctx)
+        .into_iter()
+        .filter(|c| !ignore.matches(c))
+        .collect();
 
     if args.complete {
         // Exactly one line, or nothing. The shell strips the typed prefix and
-        // shows the remaining tail as dimmed ghost text. History-first ranking.
-        if let Some(command) = rank::complete_best(hist, ctx_cmds, &args.prefix) {
+        // shows the remaining tail as dimmed ghost text. History first, then
+        // context, then a file name for the last word.
+        let best = rank::complete_best(hist, ctx_cmds, &args.prefix)
+            .or_else(|| paths::complete(&args.prefix, &cwd, &home));
+        if let Some(command) = best {
             println!("{command}");
         }
         return;
@@ -184,6 +239,49 @@ fn init_script(exe: Option<&Path>, picker: bool) -> String {
         out.push_str(PICKER_BASH);
     }
     out
+}
+
+/// Where the bash integration writes the run log unless CMDSUGGEST_LOG says.
+fn default_log(home: &Path) -> PathBuf {
+    env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("cmdsuggest/log")
+}
+
+const INSTALL_URL: &str = "https://raw.githubusercontent.com/gregoras95/cmdsuggest/main/install.sh";
+
+/// Downloads the installer ($1) and runs it with the remaining arguments.
+const UPDATE_SH: &str = r#"u=$1; shift
+s=$(curl -fsSL "$u" 2>/dev/null || wget -qO- "$u" 2>/dev/null) ||
+  { echo "cmdsuggest: cannot download $u (need curl or wget)" >&2; exit 1; }
+printf '%s\n' "$s" | sh -s -- "$@""#;
+
+/// `cmdsuggest update [install.sh flags]`: rerun the installer into the
+/// prefix this binary lives in (`<prefix>/bin/cmdsuggest`).
+fn run_update(rest: &[String]) {
+    let exe = env::current_exe()
+        .ok()
+        .and_then(|p| fs::canonicalize(p).ok());
+    let prefix = exe
+        .as_deref()
+        .and_then(Path::parent)
+        .filter(|d| d.file_name().is_some_and(|n| n == "bin"))
+        .and_then(Path::parent);
+    let mut cmd = process::Command::new("sh");
+    cmd.args(["-c", UPDATE_SH, "sh", INSTALL_URL]);
+    if let Some(prefix) = prefix {
+        cmd.arg("--prefix").arg(prefix);
+    }
+    cmd.args(rest);
+    match cmd.status() {
+        Ok(st) => process::exit(st.code().unwrap_or(1)),
+        Err(err) => {
+            eprintln!("cmdsuggest: cannot run sh: {err}");
+            process::exit(1);
+        }
+    }
 }
 
 /// Marker on the line `setup` writes, so it can find and remove it later.

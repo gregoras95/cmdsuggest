@@ -15,7 +15,8 @@
 # Accept the single top suggestion for the current line.
 _cmdsuggest_widget_accept() {
   local suggestion
-  suggestion="$("${CMDSUGGEST_BIN}" --limit 1 -- "$READLINE_LINE" 2>/dev/null | head -n1)"
+  suggestion="$("${CMDSUGGEST_BIN}" --histfile "${HISTFILE:-}" --log "${_CMDSUGGEST_LOGFILE:-${CMDSUGGEST_LOG:-}}" \
+    --ignore "${CMDSUGGEST_IGNORE:-}" --limit 1 -- "$READLINE_LINE" 2>/dev/null | head -n1)"
   if [[ -n "$suggestion" ]]; then
     READLINE_LINE="$suggestion"
     READLINE_POINT=${#READLINE_LINE}
@@ -26,7 +27,8 @@ _cmdsuggest_widget_accept() {
 _cmdsuggest_widget_pick() {
   command -v fzf >/dev/null 2>&1 || return
   local suggestion
-  suggestion="$("${CMDSUGGEST_BIN}" --limit 30 -- "$READLINE_LINE" 2>/dev/null \
+  suggestion="$("${CMDSUGGEST_BIN}" --histfile "${HISTFILE:-}" --log "${_CMDSUGGEST_LOGFILE:-${CMDSUGGEST_LOG:-}}" \
+    --ignore "${CMDSUGGEST_IGNORE:-}" --limit 30 -- "$READLINE_LINE" 2>/dev/null \
     | fzf --height=40% --reverse --prompt='cmd> ' --query="$READLINE_LINE")"
   if [[ -n "$suggestion" ]]; then
     READLINE_LINE="$suggestion"

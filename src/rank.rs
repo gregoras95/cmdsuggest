@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 
 use crate::history::HistEntry;
+use crate::ignore::Ignore;
+use crate::runlog::RunLog;
 
 pub struct Suggestion {
     pub command: String,
@@ -19,6 +21,27 @@ pub struct Suggestion {
 /// history commands. Context lists are pre-ordered, so earlier entries in a
 /// list get a small ordinal bump on top of this.
 const CTX_BASE: f64 = 8.0;
+
+/// Multiplier that puts every command run in the current directory above
+/// every command that was not: global scores stay far below it.
+const HERE_TIER: f64 = 1e6;
+
+/// Fold the run log into history: commands run in this directory move to the
+/// top tier, commands that never succeeded and ignored commands are dropped.
+pub fn apply_log(hist: Vec<HistEntry>, log: &RunLog, ignore: &Ignore) -> Vec<HistEntry> {
+    let mut scores: HashMap<String, f64> = HashMap::new();
+    for HistEntry { command, score } in hist {
+        *scores.entry(command).or_insert(0.0) += score;
+    }
+    for (command, here) in &log.here {
+        *scores.entry(command.clone()).or_insert(0.0) += here * HERE_TIER;
+    }
+    scores
+        .into_iter()
+        .filter(|(c, _)| !log.failed.contains(c) && !ignore.matches(c))
+        .map(|(command, score)| HistEntry { command, score })
+        .collect()
+}
 
 pub fn merge(
     hist: Vec<HistEntry>,
@@ -191,6 +214,29 @@ mod tests {
         );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].command, "git status");
+    }
+
+    #[test]
+    fn log_ranks_here_first_and_drops_failed() {
+        let mut log = RunLog::default();
+        log.here.insert("cargo test".into(), 1.0);
+        log.failed.insert("gti status".into());
+        let hist = apply_log(
+            vec![
+                h("cd ..", 900.0),
+                h("gti status", 50.0),
+                h("cat secret TOKEN=x", 5.0),
+            ],
+            &log,
+            &Ignore::new("*TOKEN=*"),
+        );
+        let cmds: Vec<&str> = hist.iter().map(|e| e.command.as_str()).collect();
+        assert!(!cmds.contains(&"gti status"));
+        assert!(!cmds.contains(&"cat secret TOKEN=x"));
+        assert_eq!(
+            complete_best(hist, vec![], "c").as_deref(),
+            Some("cargo test")
+        );
     }
 
     #[test]
