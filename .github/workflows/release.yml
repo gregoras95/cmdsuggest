@@ -1,0 +1,58 @@
+# Push a tag like v0.1.0 to build static Linux binaries and publish a release.
+# install.sh downloads cmdsuggest-<arch>-linux and its .sha256 from it.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: x86_64
+          - target: aarch64-unknown-linux-musl
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # musl links statically: one file that runs on any distro, glibc or not.
+      - run: cargo install cross --locked
+      - run: cross build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name=cmdsuggest-${{ matrix.arch }}-linux
+          cp target/${{ matrix.target }}/release/cmdsuggest "$name"
+          sha256sum "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cmdsuggest-${{ matrix.arch }}-linux
+          path: cmdsuggest-${{ matrix.arch }}-linux*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" cmdsuggest-* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

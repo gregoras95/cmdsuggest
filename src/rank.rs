@@ -39,7 +39,9 @@ pub fn merge(
         *scores.entry(command).or_insert(0.0) += CTX_BASE + ordinal;
     }
 
-    let prefix = prefix.trim();
+    // Only strip leading whitespace: a trailing space is meaningful ("git "
+    // must not match "gitk").
+    let prefix = prefix.trim_start();
     let mut out: Vec<Suggestion> = scores
         .into_iter()
         .filter(|(cmd, _)| prefix.is_empty() || cmd.starts_with(prefix))
@@ -62,13 +64,11 @@ pub fn merge(
 /// what you actually typed before, so we only fall back to a context command
 /// when no history entry matches the prefix. Returns None if nothing matches or
 /// the only match equals the prefix (no tail to ghost).
-pub fn complete_best(
-    hist: Vec<HistEntry>,
-    ctx_cmds: Vec<String>,
-    prefix: &str,
-) -> Option<String> {
-    let prefix = prefix.trim();
-    if prefix.is_empty() {
+pub fn complete_best(hist: Vec<HistEntry>, ctx_cmds: Vec<String>, prefix: &str) -> Option<String> {
+    // Only strip leading whitespace: the shell compares the result against the
+    // raw line, so "git " must not complete to "gitk".
+    let prefix = prefix.trim_start();
+    if prefix.trim_end().is_empty() {
         return None;
     }
 
@@ -176,13 +176,26 @@ mod tests {
     }
 
     #[test]
-    fn limit_truncates() {
+    fn complete_keeps_trailing_space() {
+        let got = complete_best(vec![h("gitk", 9.0), h("git status", 2.0)], vec![], "git ");
+        assert_eq!(got.as_deref(), Some("git status"));
+    }
+
+    #[test]
+    fn merge_keeps_trailing_space() {
         let out = merge(
-            vec![h("a", 1.0), h("b", 2.0), h("c", 3.0)],
+            vec![h("gitk", 9.0), h("git status", 2.0)],
             vec![],
-            "",
-            2,
+            "git ",
+            10,
         );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].command, "git status");
+    }
+
+    #[test]
+    fn limit_truncates() {
+        let out = merge(vec![h("a", 1.0), h("b", 2.0), h("c", 3.0)], vec![], "", 2);
         assert_eq!(out.len(), 2);
     }
 }

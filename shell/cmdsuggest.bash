@@ -4,7 +4,8 @@
 # directory, using the current line as a prefix filter. The chosen suggestion is
 # placed on the command line; it is NOT executed — press Enter yourself.
 #
-# Install: source this file from ~/.bashrc, e.g.
+# Install: eval "$(cmdsuggest init bash --picker)" in ~/.bashrc, or source
+# this file directly, e.g.
 #   source /path/to/cmdsuggest.bash
 # Optionally set CMDSUGGEST_BIN to the binary path (defaults to `cmdsuggest`
 # on PATH).
@@ -12,7 +13,7 @@
 : "${CMDSUGGEST_BIN:=cmdsuggest}"
 
 # Accept the single top suggestion for the current line.
-_cmdsuggest_accept() {
+_cmdsuggest_widget_accept() {
   local suggestion
   suggestion="$("${CMDSUGGEST_BIN}" --limit 1 -- "$READLINE_LINE" 2>/dev/null | head -n1)"
   if [[ -n "$suggestion" ]]; then
@@ -22,7 +23,7 @@ _cmdsuggest_accept() {
 }
 
 # fzf picker over the full suggestion list.
-_cmdsuggest_pick() {
+_cmdsuggest_widget_pick() {
   command -v fzf >/dev/null 2>&1 || return
   local suggestion
   suggestion="$("${CMDSUGGEST_BIN}" --limit 30 -- "$READLINE_LINE" 2>/dev/null \
@@ -34,5 +35,5 @@ _cmdsuggest_pick() {
 }
 
 # Default bindings: Ctrl-Space = accept top, Ctrl-G = fzf picker.
-bind -x '"\C- ": _cmdsuggest_accept' 2>/dev/null
-bind -x '"\C-g": _cmdsuggest_pick'   2>/dev/null
+bind -x '"\C- ": _cmdsuggest_widget_accept' 2>/dev/null
+bind -x '"\C-g": _cmdsuggest_widget_pick'   2>/dev/null

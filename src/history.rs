@@ -31,7 +31,7 @@ fn score(lines: Vec<String>) -> Vec<HistEntry> {
 
     for (i, line) in lines.into_iter().enumerate() {
         let cmd = line.trim();
-        if cmd.is_empty() {
+        if cmd.is_empty() || is_timestamp(cmd) {
             continue;
         }
         // Recency in [0,1]: oldest ~0, newest ~1.
@@ -50,6 +50,12 @@ fn score(lines: Vec<String>) -> Vec<HistEntry> {
     out
 }
 
+/// `HISTTIMEFORMAT` makes bash write a `#<epoch>` line before each command.
+/// Those are metadata, not commands.
+fn is_timestamp(line: &str) -> bool {
+    line.len() > 1 && line.starts_with('#') && line[1..].bytes().all(|b| b.is_ascii_digit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,11 +63,7 @@ mod tests {
     #[test]
     fn frequency_and_recency() {
         // "b" appears twice and later; it must outscore single, older "a".
-        let out = score(vec![
-            "a".into(),
-            "b".into(),
-            "b".into(),
-        ]);
+        let out = score(vec!["a".into(), "b".into(), "b".into()]);
         assert_eq!(out[0].command, "b");
     }
 
@@ -70,5 +72,14 @@ mod tests {
         let out = score(vec!["".into(), "   ".into(), "ls".into()]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].command, "ls");
+    }
+
+    #[test]
+    fn skips_histtimeformat_timestamps() {
+        let out = score(vec!["#1733400000".into(), "ls".into(), "# comment".into()]);
+        let cmds: Vec<&str> = out.iter().map(|e| e.command.as_str()).collect();
+        assert!(!cmds.contains(&"#1733400000"));
+        assert!(cmds.contains(&"ls"));
+        assert!(cmds.contains(&"# comment"));
     }
 }

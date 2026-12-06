@@ -39,7 +39,12 @@ pub fn detect(dir: &Path) -> Vec<Ctx> {
     if has("Makefile") || has("makefile") {
         out.push(Ctx::Make);
     }
-    if has("Dockerfile") || has("docker-compose.yml") || has("compose.yml") {
+    if has("Dockerfile")
+        || has("docker-compose.yml")
+        || has("docker-compose.yaml")
+        || has("compose.yml")
+        || has("compose.yaml")
+    {
         out.push(Ctx::Docker);
     }
     if has("go.mod") {
