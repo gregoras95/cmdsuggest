@@ -22,8 +22,9 @@ pub struct Suggestion {
 /// list get a small ordinal bump on top of this.
 const CTX_BASE: f64 = 8.0;
 
-/// Multiplier that puts every command run in the current directory above
-/// every command that was not: global scores stay far below it.
+/// Puts every command run in the current directory above every command that
+/// was not: global scores stay far below it. Run-log scores fade toward 0, so
+/// the tier is `HERE_TIER * (1 + here)`, never below HERE_TIER.
 const HERE_TIER: f64 = 1e6;
 
 /// Fold the run log into history: commands run in this directory move to the
@@ -34,7 +35,7 @@ pub fn apply_log(hist: Vec<HistEntry>, log: &RunLog, ignore: &Ignore) -> Vec<His
         *scores.entry(command).or_insert(0.0) += score;
     }
     for (command, here) in &log.here {
-        *scores.entry(command.clone()).or_insert(0.0) += here * HERE_TIER;
+        *scores.entry(command.clone()).or_insert(0.0) += HERE_TIER * (1.0 + here);
     }
     scores
         .into_iter()
@@ -219,11 +220,12 @@ mod tests {
     #[test]
     fn log_ranks_here_first_and_drops_failed() {
         let mut log = RunLog::default();
-        log.here.insert("cargo test".into(), 1.0);
+        // Faded to the forget threshold, still above a huge global count.
+        log.here.insert("cargo test".into(), 0.05);
         log.failed.insert("gti status".into());
         let hist = apply_log(
             vec![
-                h("cd ..", 900.0),
+                h("cd ..", 900_000.0),
                 h("gti status", 50.0),
                 h("cat secret TOKEN=x", 5.0),
             ],

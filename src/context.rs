@@ -36,6 +36,8 @@ pub enum Pm {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Py {
     Pip,
+    /// pip with a requirements.txt in the current directory.
+    PipRequirements,
     Poetry,
     Uv,
 }
@@ -49,7 +51,11 @@ const MAIN_SCRIPTS: [&str; 4] = ["dev", "test", "build", "start"];
 /// Detect all context traits for `cwd`. Each trait comes from the nearest
 /// directory that has its marker.
 pub fn detect(cwd: &Path) -> Vec<Ctx> {
-    let dirs = search_dirs(cwd);
+    detect_in(cwd, std::env::var_os("HOME").as_deref().map(Path::new))
+}
+
+fn detect_in(cwd: &Path, home: Option<&Path>) -> Vec<Ctx> {
+    let dirs = search_dirs(cwd, home);
     let has = |dir: &Path, names: &[&str]| names.iter().any(|n| dir.join(n).exists());
     // Index of the nearest directory with any of `names`.
     let nearest = |names: &[&str]| dirs.iter().position(|d| has(d, names));
@@ -83,7 +89,16 @@ pub fn detect(cwd: &Path) -> Vec<Ctx> {
             scripts: pkg.scripts,
         });
     }
-    if let Some(i) = nearest(&["pyproject.toml", "requirements.txt", "setup.py"]) {
+    // `pip install -r requirements.txt` only works next to the file, so
+    // requirements.txt counts in the current directory alone.
+    let requirements = cwd.join("requirements.txt").exists();
+    let py_root = nearest(&["pyproject.toml", "setup.py"]).or(requirements.then_some(0));
+    if let Some(i) = py_root {
+        let pip = if requirements {
+            Py::PipRequirements
+        } else {
+            Py::Pip
+        };
         let py = dirs[i..]
             .iter()
             .find_map(|d| {
@@ -95,10 +110,11 @@ pub fn detect(cwd: &Path) -> Vec<Ctx> {
                     None
                 }
             })
-            .unwrap_or(Py::Pip);
+            .unwrap_or(pip);
         out.push(Ctx::Python(py));
     }
-    if nearest(&["Makefile", "makefile", "GNUmakefile"]).is_some() {
+    // make does not look in parent directories, so neither does this.
+    if has(cwd, &["Makefile", "makefile", "GNUmakefile"]) {
         out.push(Ctx::Make);
     }
     if nearest(&[
@@ -122,12 +138,13 @@ pub fn detect(cwd: &Path) -> Vec<Ctx> {
 }
 
 /// `cwd` and its parents up to the git root. Outside a git repo, `cwd` alone:
-/// a stray Makefile in $HOME says nothing about an unrelated directory.
-fn search_dirs(cwd: &Path) -> Vec<&Path> {
+/// a stray package.json in $HOME says nothing about an unrelated directory.
+/// A git repo at $HOME itself (dotfiles) counts as outside a repo.
+fn search_dirs<'a>(cwd: &'a Path, home: Option<&Path>) -> Vec<&'a Path> {
     let up: Vec<&Path> = cwd.ancestors().collect();
     match up.iter().position(|d| d.join(".git").exists()) {
-        Some(root) => up[..=root].to_vec(),
-        None => vec![cwd],
+        Some(root) if Some(up[root]) != home => up[..=root].to_vec(),
+        _ => vec![cwd],
     }
 }
 
@@ -156,12 +173,13 @@ pub fn suggestions(ctx: &[Ctx]) -> Vec<String> {
                 cmds.extend(node_commands(*pm, scripts));
                 continue;
             }
-            Ctx::Python(Py::Pip) => &[
+            Ctx::Python(Py::PipRequirements) => &[
                 "python -m venv .venv",
                 "pip install -r requirements.txt",
                 "pytest",
                 "python -m pytest",
             ],
+            Ctx::Python(Py::Pip) => &["pytest", "python -m pytest"],
             Ctx::Python(Py::Poetry) => &["poetry install", "poetry run pytest", "poetry lock"],
             Ctx::Python(Py::Uv) => &["uv sync", "uv run pytest", "uv lock"],
             Ctx::Make => &["make", "make test", "make build", "make clean"],
@@ -365,7 +383,7 @@ mod tests {
         let sub = repo.join("src/deep");
         fs::create_dir_all(&sub).unwrap();
 
-        let got = detect(&sub);
+        let got = detect_in(&sub, None);
         assert_eq!(got, vec![Ctx::Git, Ctx::Rust]);
         fs::remove_dir_all(&base).unwrap();
     }
@@ -376,7 +394,7 @@ mod tests {
         touch(&base, "Makefile", "");
         let sub = base.join("sub");
         fs::create_dir_all(&sub).unwrap();
-        assert!(detect(&sub).is_empty());
+        assert!(detect_in(&sub, None).is_empty());
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -392,7 +410,7 @@ mod tests {
             r#"{"scripts": {"dev": "vite", "lint": "eslint ."}}"#,
         );
 
-        let got = detect(&pkg);
+        let got = detect_in(&pkg, None);
         assert_eq!(
             got[1],
             Ctx::Node {
@@ -448,7 +466,35 @@ mod tests {
         let base = tmp("py");
         touch(&base, "pyproject.toml", "");
         touch(&base, "uv.lock", "");
-        assert_eq!(detect(&base), vec![Ctx::Python(Py::Uv)]);
+        assert_eq!(detect_in(&base, None), vec![Ctx::Python(Py::Uv)]);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn make_and_requirements_only_from_cwd() {
+        let base = tmp("make");
+        fs::create_dir_all(base.join(".git")).unwrap();
+        touch(&base, "Makefile", "");
+        touch(&base, "requirements.txt", "");
+        let sub = base.join("src");
+        fs::create_dir_all(&sub).unwrap();
+        assert_eq!(detect_in(&sub, None), vec![Ctx::Git]);
+        assert_eq!(
+            detect_in(&base, None),
+            vec![Ctx::Git, Ctx::Python(Py::PipRequirements), Ctx::Make]
+        );
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn git_repo_at_home_is_not_a_project() {
+        let home = tmp("home");
+        fs::create_dir_all(home.join(".git")).unwrap();
+        touch(&home, "package.json", "{}");
+        let sub = home.join("Downloads/foo");
+        fs::create_dir_all(&sub).unwrap();
+        assert!(detect_in(&sub, Some(&home)).is_empty());
+        assert_eq!(detect_in(&home, Some(&home))[0], Ctx::Git);
+        fs::remove_dir_all(&home).unwrap();
     }
 }
