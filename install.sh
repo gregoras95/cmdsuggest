@@ -1,7 +1,7 @@
 #!/bin/sh
 # cmdsuggest installer for Linux. No Rust needed when a release exists.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gregoras95/suggest/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/gregoras95/cmdsuggest/main/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --picker      # pass options like this
 #   ./install.sh [options]                              # from a clone
 #
@@ -19,7 +19,7 @@
 
 set -eu
 
-REPO=gregoras95/suggest
+REPO=gregoras95/cmdsuggest
 PREFIX=${CMDSUGGEST_PREFIX:-$HOME/.local}
 VERSION=latest
 PICKER=

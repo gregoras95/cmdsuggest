@@ -15,7 +15,7 @@ directory. Zero deps, ~330 KB, instant. Nothing runs until you press Enter.
 Any Linux distro, x86_64 or arm64, bash 5.1+. No Rust needed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gregoras95/suggest/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/gregoras95/cmdsuggest/main/install.sh | sh
 ```
 
 This downloads a static binary from the latest GitHub release, checks its
