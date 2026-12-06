@@ -28,6 +28,25 @@ SETUP=1
 UNINSTALL=
 
 say() { printf 'cmdsuggest: %s\n' "$*"; }
+# Inline, not read from "$0": under `curl ... | sh`, $0 is just "sh".
+usage() {
+  cat <<'EOF'
+cmdsuggest installer for Linux.
+
+  curl -fsSL https://raw.githubusercontent.com/gregoras95/cmdsuggest/main/install.sh | sh
+  curl -fsSL .../install.sh | sh -s -- --picker      # pass options like this
+  ./install.sh [options]                              # from a clone
+
+Options:
+  --picker          also bind Ctrl-Space / Ctrl-G (fzf picker)
+  --prefix DIR      install to DIR/bin (default ~/.local)
+  --version vX.Y.Z  install that release (default latest)
+  --source          build with cargo instead of downloading
+  --no-setup        do not touch ~/.bashrc
+  --uninstall       remove the binary and the ~/.bashrc line
+  -h, --help        show this help
+EOF
+}
 die() { say "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -38,7 +57,7 @@ while [ $# -gt 0 ]; do
     --source) FROM_SOURCE=1 ;;
     --no-setup) SETUP= ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
   shift

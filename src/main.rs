@@ -18,6 +18,7 @@
 //!                              eval "$(cmdsuggest init bash)" in ~/.bashrc
 //!   cmdsuggest setup           add that line to ~/.bashrc (--uninstall removes)
 //!   cmdsuggest update          reinstall the latest release over this binary
+//!   cmdsuggest --version
 //!   cmdsuggest --help
 
 use std::env;
@@ -69,6 +70,10 @@ fn parse_args() -> Args {
                 print_help();
                 process::exit(0);
             }
+            "--version" | "-V" => {
+                println!("cmdsuggest {}", env!("CARGO_PKG_VERSION"));
+                process::exit(0);
+            }
             "--complete" | "-c" => {
                 complete = true;
             }
@@ -78,11 +83,15 @@ fn parse_args() -> Args {
                 positional_only = true;
             }
             "--limit" | "-n" => {
-                limit = args.next().and_then(|v| v.parse().ok()).unwrap_or(limit);
+                let v = flag_value(&mut args, &a);
+                limit = v
+                    .parse()
+                    .unwrap_or_else(|_| usage_error(&format!("{a} needs a number, got '{v}'")));
             }
-            "--histfile" => histfile = args.next().unwrap_or_default(),
-            "--log" => log = args.next().unwrap_or_default(),
-            "--ignore" => ignore = args.next().unwrap_or_default(),
+            // An empty value is fine: it means "use the default".
+            "--histfile" => histfile = flag_value(&mut args, &a),
+            "--log" => log = flag_value(&mut args, &a),
+            "--ignore" => ignore = flag_value(&mut args, &a),
             other => {
                 // First non-flag positional is treated as the prefix. Extra
                 // positionals are joined with a space (user may have typed a
@@ -100,6 +109,18 @@ fn parse_args() -> Args {
         log,
         ignore,
     }
+}
+
+/// The argument after a flag that takes a value; a missing one is an error.
+fn flag_value(args: &mut impl Iterator<Item = String>, flag: &str) -> String {
+    args.next()
+        .unwrap_or_else(|| usage_error(&format!("{flag} needs a value")))
+}
+
+/// Report a bad command line and exit 2, the usual code for usage errors.
+fn usage_error(msg: &str) -> ! {
+    eprintln!("cmdsuggest: {msg} (see cmdsuggest --help)");
+    process::exit(2);
 }
 
 /// The flag value, else the environment variable, else None.
@@ -139,6 +160,7 @@ fn print_help() {
          \tcmdsuggest setup [--picker] add the init line to ~/.bashrc (once)\n\
          \tcmdsuggest setup --uninstall remove it again\n\
          \tcmdsuggest update [--version vX.Y.Z] reinstall the latest release\n\
+         \tcmdsuggest --version\n\
          \tcmdsuggest --help\n\
          \n\
          Output is one command per line, best first. Intended to be wired to a\n\
@@ -250,13 +272,25 @@ fn default_log(home: &Path) -> PathBuf {
         .join("cmdsuggest/log")
 }
 
-const INSTALL_URL: &str = "https://raw.githubusercontent.com/gregoras95/cmdsuggest/main/install.sh";
+/// The installer attached to the latest release, so `update` never runs
+/// unreleased code from the main branch.
+const INSTALL_URL: &str =
+    "https://github.com/gregoras95/cmdsuggest/releases/latest/download/install.sh";
 
-/// Downloads the installer ($1) and runs it with the remaining arguments.
+/// Downloads the installer ($1) and its .sha256, checks the hash and runs the
+/// installer with the remaining arguments.
 const UPDATE_SH: &str = r#"u=$1; shift
-s=$(curl -fsSL "$u" 2>/dev/null || wget -qO- "$u" 2>/dev/null) ||
+get() { curl -fsSL -o "$2" "$1" 2>/dev/null || wget -qO "$2" "$1" 2>/dev/null; }
+sha() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
+t=$(mktemp -d) || exit 1
+trap 'rm -rf "$t"' EXIT
+get "$u" "$t/install.sh" && get "$u.sha256" "$t/sum" ||
   { echo "cmdsuggest: cannot download $u (need curl or wget)" >&2; exit 1; }
-printf '%s\n' "$s" | sh -s -- "$@""#;
+want=$(cut -d' ' -f1 "$t/sum")
+have=$(sha "$t/install.sh" | cut -d' ' -f1)
+[ -n "$want" ] && [ "$want" = "$have" ] ||
+  { echo "cmdsuggest: install.sh does not match its sha256, not running it" >&2; exit 1; }
+sh "$t/install.sh" "$@""#;
 
 /// `cmdsuggest update [install.sh flags]`: rerun the installer into the
 /// prefix this binary lives in (`<prefix>/bin/cmdsuggest`).

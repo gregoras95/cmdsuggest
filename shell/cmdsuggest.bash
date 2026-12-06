@@ -29,7 +29,7 @@ _cmdsuggest_widget_pick() {
   local suggestion
   suggestion="$("${CMDSUGGEST_BIN}" --histfile "${HISTFILE:-}" --log "${_CMDSUGGEST_LOGFILE:-${CMDSUGGEST_LOG:-}}" \
     --ignore "${CMDSUGGEST_IGNORE:-}" --limit 30 -- "$READLINE_LINE" 2>/dev/null \
-    | fzf --height=40% --reverse --prompt='cmd> ' --query="$READLINE_LINE")"
+    | fzf --height=40% --reverse --prompt='cmd> ')"
   if [[ -n "$suggestion" ]]; then
     READLINE_LINE="$suggestion"
     READLINE_POINT=${#READLINE_LINE}

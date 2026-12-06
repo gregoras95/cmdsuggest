@@ -3,6 +3,8 @@ name = "cmdsuggest"
 version = "0.2.0"
 edition = "2021"
 description = "Suggests terminal commands from shell history and directory context"
+license = "MIT"
+repository = "https://github.com/gregoras95/cmdsuggest"
 
 [[bin]]
 name = "cmdsuggest"

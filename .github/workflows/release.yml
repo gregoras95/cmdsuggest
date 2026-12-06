@@ -1,5 +1,6 @@
 # Push a tag like v0.1.0 to build static Linux binaries and publish a release.
-# install.sh downloads cmdsuggest-<arch>-linux and its .sha256 from it.
+# install.sh downloads cmdsuggest-<arch>-linux and its .sha256 from it;
+# `cmdsuggest update` downloads install.sh and its .sha256.
 name: release
 
 on:
@@ -47,12 +48,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+        # install.sh is attached too: `cmdsuggest update` runs the released
+        # copy (after checking its sha256), never the one on main.
         run: |
-          gh release create "$GITHUB_REF_NAME" cmdsuggest-* \
+          sha256sum install.sh > install.sh.sha256
+          gh release create "$GITHUB_REF_NAME" cmdsuggest-* install.sh install.sh.sha256 \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

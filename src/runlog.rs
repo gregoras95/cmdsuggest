@@ -2,28 +2,40 @@
 //! integration's prompt hook as `epoch<TAB>status<TAB>cwd<TAB>command`.
 //!
 //! It adds what plain history lacks: where each command ran and whether it
-//! worked. Commands run in the current directory rank first, and commands that
-//! never succeeded (typos, "command not found") are dropped.
+//! worked. Commands run in the current directory rank first, fading over weeks
+//! unless run again, and commands that never succeeded (typos, "command not
+//! found") are dropped.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Only the newest part of the log is read, so a large log stays fast.
 const READ_TAIL: u64 = 1 << 20;
 
+/// A run counts half as much every two weeks.
+const HALF_LIFE_SECS: f64 = 14.0 * 86400.0;
+
+/// Below this a command no longer counts as run here: one run fades out after
+/// about two months, ten runs after about three and a half.
+const FORGET_BELOW: f64 = 0.05;
+
 #[derive(Default)]
 pub struct RunLog {
-    /// Score of each command run in the current directory (frequency +
-    /// recency, like history).
+    /// Score of each command run in the current directory: each run adds up to
+    /// 1, halving every HALF_LIFE_SECS since it ran.
     pub here: HashMap<String, f64>,
     /// Commands that failed every time they were logged.
     pub failed: HashSet<String>,
 }
 
 pub fn load(path: &Path, cwd: &Path) -> RunLog {
-    parse(&read_tail(path), &cwd.to_string_lossy())
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    parse(&read_tail(path), &cwd.to_string_lossy(), now)
 }
 
 fn read_tail(path: &Path) -> String {
@@ -51,16 +63,14 @@ fn read_tail(path: &Path) -> String {
     }
 }
 
-fn parse(text: &str, cwd: &str) -> RunLog {
-    let lines: Vec<&str> = text.lines().collect();
-    let total = lines.len().max(1) as f64;
+fn parse(text: &str, cwd: &str, now: u64) -> RunLog {
     let mut log = RunLog::default();
     let mut ok: HashSet<&str> = HashSet::new();
     let mut bad: HashSet<&str> = HashSet::new();
 
-    for (i, line) in lines.iter().enumerate() {
+    for line in text.lines() {
         let mut f = line.splitn(4, '\t');
-        let (Some(_epoch), Some(status), Some(dir), Some(cmd)) =
+        let (Some(epoch), Some(status), Some(dir), Some(cmd)) =
             (f.next(), f.next(), f.next(), f.next())
         else {
             continue;
@@ -84,10 +94,15 @@ fn parse(text: &str, cwd: &str) -> RunLog {
             _ => {}
         }
         if dir == cwd {
-            let recency = i as f64 / total;
-            *log.here.entry(cmd.to_string()).or_insert(0.0) += 1.0 + 2.0 * recency * recency;
+            if let Ok(epoch) = epoch.parse::<u64>() {
+                // A clock set back makes epochs from the future: count as now.
+                let age = now.saturating_sub(epoch) as f64;
+                *log.here.entry(cmd.to_string()).or_insert(0.0) +=
+                    0.5_f64.powf(age / HALF_LIFE_SECS);
+            }
         }
     }
+    log.here.retain(|_, score| *score >= FORGET_BELOW);
 
     log.failed = bad
         .into_iter()
@@ -106,6 +121,7 @@ mod tests {
         let log = parse(
             "1\t0\t/a\tcargo test\n2\t0\t/b\tnpm test\n3\t0\t/a\tcargo test\n",
             "/a",
+            3,
         );
         assert!(log.here["cargo test"] > 1.0);
         assert!(!log.here.contains_key("npm test"));
@@ -116,6 +132,7 @@ mod tests {
         let log = parse(
             "1\t127\t/a\tgti status\n2\t1\t/a\tmake\n3\t0\t/a\tmake\n4\t130\t/a\tnpm run dev\n",
             "/a",
+            4,
         );
         assert!(log.failed.contains("gti status"));
         assert!(!log.failed.contains("make"));
@@ -124,8 +141,33 @@ mod tests {
 
     #[test]
     fn tabs_in_command_kept_bad_lines_skipped() {
-        let log = parse("garbage\n1\t0\t/a\tprintf 'a\tb'\n", "/a");
+        let log = parse("garbage\n1\t0\t/a\tprintf 'a\tb'\n", "/a", 1);
         assert!(log.here.contains_key("printf 'a\tb'"));
         assert_eq!(log.here.len(), 1);
+    }
+
+    #[test]
+    fn old_runs_fade_and_are_forgotten() {
+        let day = 86400;
+        let now = 400 * day;
+        let text = format!(
+            "{}\t0\t/a\tmake old\n{}\t0\t/a\tmake recent\n{}\t0\t/a\tmake ancient\n",
+            now - 30 * day,
+            now - day,
+            now - 300 * day,
+        );
+        let log = parse(&text, "/a", now);
+        assert!(log.here["make recent"] > log.here["make old"]);
+        assert!(!log.here.contains_key("make ancient"));
+    }
+
+    #[test]
+    fn frequent_beats_one_off_of_same_age() {
+        let log = parse(
+            "100\t0\t/a\tcargo test\n100\t0\t/a\tcargo test\n100\t0\t/a\tcargo run\n",
+            "/a",
+            100,
+        );
+        assert!(log.here["cargo test"] > log.here["cargo run"]);
     }
 }

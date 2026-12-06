@@ -45,11 +45,15 @@ eval "$(cmdsuggest init bash)"
 
 ## How it ranks
 
-- **Current directory**: commands you ran here rank first.
+- **Current directory**: commands you ran here rank first. A command run here
+  once fades over a few weeks; one you run often stays.
 - **History**: by frequency, weighted toward recent commands. Commands from
   this session show up at once.
-- **Context**: marker files map to commands (`Cargo.toml` → `cargo build`,
-  `.git` → `git status`, plus npm/make/docker/go/python).
+- **Context**: marker files in this directory or above it, up to the git
+  root, map to commands (`Cargo.toml` → `cargo build`, `.git` → `git status`,
+  plus make/docker/go/nix/python). `package.json` scripts become
+  `pnpm run dev` and the like, with npm, pnpm, yarn or bun picked from the
+  lockfile; `uv.lock` and `poetry.lock` pick uv or poetry.
 - **Paths**: with no command match, the last word completes as a file or
   directory (`cd pr` → `cd projects/`).
 
@@ -82,5 +86,5 @@ cmdsuggest git                         # filter by prefix
 cmdsuggest init bash [--picker]        # print bash setup for eval
 cmdsuggest setup [--picker]            # add the eval line to ~/.bashrc
 cmdsuggest setup --uninstall           # remove it
-cmdsuggest update [--version vX.Y.Z]   # reinstall from the latest release
+cmdsuggest update [--version vX.Y.Z]   # rerun the latest release's installer
 ```

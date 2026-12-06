@@ -1,0 +1,22 @@
+# Check every push and pull request, so a broken main shows up before a tag
+# (install.sh is served straight from main).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: bash -n shell/cmdsuggest.bash shell/cmdsuggest-inline.bash
+      - run: sh -n install.sh
