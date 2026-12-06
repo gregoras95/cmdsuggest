@@ -51,9 +51,11 @@ eval "$(cmdsuggest init bash)"
   this session show up at once.
 - **Context**: marker files in this directory or above it, up to the git
   root, map to commands (`Cargo.toml` → `cargo build`, `.git` → `git status`,
-  plus make/docker/go/nix/python). `package.json` scripts become
-  `pnpm run dev` and the like, with npm, pnpm, yarn or bun picked from the
-  lockfile; `uv.lock` and `poetry.lock` pick uv or poetry.
+  plus docker/go/nix/python). `Makefile` and `requirements.txt` count only in
+  this directory, since `make` and `pip install -r` don't look above it. A
+  git repo at `~` (dotfiles) doesn't count as a project root. `package.json`
+  scripts become `pnpm run dev` and the like, with npm, pnpm, yarn or bun
+  picked from the lockfile; `uv.lock` and `poetry.lock` pick uv or poetry.
 - **Paths**: with no command match, the last word completes as a file or
   directory (`cd pr` → `cd projects/`).
 
