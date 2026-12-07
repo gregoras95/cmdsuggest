@@ -88,7 +88,7 @@ pub fn merge(
 /// what you actually typed before, so we only fall back to a context command
 /// when no history entry matches the prefix. Returns None if nothing matches or
 /// the only match equals the prefix (no tail to ghost).
-pub fn complete_best(hist: Vec<HistEntry>, ctx_cmds: Vec<String>, prefix: &str) -> Option<String> {
+pub fn complete_best(hist: &[HistEntry], ctx_cmds: &[String], prefix: &str) -> Option<String> {
     // Only strip leading whitespace: the shell compares the result against the
     // raw line, so "git " must not complete to "gitk".
     let prefix = prefix.trim_start();
@@ -99,18 +99,19 @@ pub fn complete_best(hist: Vec<HistEntry>, ctx_cmds: Vec<String>, prefix: &str) 
     // History first: highest-scored entry (already sorted desc by collect, but
     // don't rely on it) that starts with the prefix and is longer than it.
     let hist_best = hist
-        .into_iter()
+        .iter()
         .filter(|e| e.command.starts_with(prefix) && e.command != prefix)
         .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap());
     if let Some(e) = hist_best {
-        return Some(e.command);
+        return Some(e.command.clone());
     }
 
     // Context fallback: first context command matching the prefix (lists are
     // pre-ordered best-first).
     ctx_cmds
-        .into_iter()
-        .find(|c| c.starts_with(prefix) && c != prefix)
+        .iter()
+        .find(|c| c.starts_with(prefix) && *c != prefix)
+        .cloned()
 }
 
 #[cfg(test)]
@@ -163,8 +164,8 @@ mod tests {
     #[test]
     fn complete_prefers_history_over_context() {
         let got = complete_best(
-            vec![h("git commit -m wip", 5.0)],
-            vec!["git status".into()],
+            &[h("git commit -m wip", 5.0)],
+            &["git status".into()],
             "git ",
         );
         assert_eq!(got.as_deref(), Some("git commit -m wip"));
@@ -172,36 +173,32 @@ mod tests {
 
     #[test]
     fn complete_falls_back_to_context() {
-        let got = complete_best(vec![], vec!["cargo build".into()], "cargo b");
+        let got = complete_best(&[], &["cargo build".into()], "cargo b");
         assert_eq!(got.as_deref(), Some("cargo build"));
     }
 
     #[test]
     fn complete_empty_prefix_none() {
-        let got = complete_best(vec![h("ls", 1.0)], vec![], "");
+        let got = complete_best(&[h("ls", 1.0)], &[], "");
         assert_eq!(got, None);
     }
 
     #[test]
     fn complete_no_tail_none() {
         // Only match equals the prefix exactly — nothing to ghost.
-        let got = complete_best(vec![h("ls", 1.0)], vec![], "ls");
+        let got = complete_best(&[h("ls", 1.0)], &[], "ls");
         assert_eq!(got, None);
     }
 
     #[test]
     fn complete_picks_highest_scored_history() {
-        let got = complete_best(
-            vec![h("git push", 2.0), h("git pull", 9.0)],
-            vec![],
-            "git p",
-        );
+        let got = complete_best(&[h("git push", 2.0), h("git pull", 9.0)], &[], "git p");
         assert_eq!(got.as_deref(), Some("git pull"));
     }
 
     #[test]
     fn complete_keeps_trailing_space() {
-        let got = complete_best(vec![h("gitk", 9.0), h("git status", 2.0)], vec![], "git ");
+        let got = complete_best(&[h("gitk", 9.0), h("git status", 2.0)], &[], "git ");
         assert_eq!(got.as_deref(), Some("git status"));
     }
 
@@ -236,7 +233,7 @@ mod tests {
         assert!(!cmds.contains(&"gti status"));
         assert!(!cmds.contains(&"cat secret TOKEN=x"));
         assert_eq!(
-            complete_best(hist, vec![], "c").as_deref(),
+            complete_best(&hist, &[], "c").as_deref(),
             Some("cargo test")
         );
     }

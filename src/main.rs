@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 mod context;
+mod edit;
 mod history;
 mod ignore;
 mod paths;
@@ -178,6 +179,12 @@ fn main() {
         run_setup(&argv[1..]);
         return;
     }
+    if argv.first().map(String::as_str) == Some("edit") {
+        process::exit(edit::run(&argv[1..]));
+    }
+    if argv.first().map(String::as_str) == Some("sigint") {
+        process::exit(edit::sigint(&argv[1..]));
+    }
     if argv.first().map(String::as_str) == Some("update") {
         run_update(&argv[1..]);
         return;
@@ -219,7 +226,7 @@ fn main() {
         // Exactly one line, or nothing. The shell strips the typed prefix and
         // shows the remaining tail as dimmed ghost text. History first, then
         // context, then a file name for the last word.
-        let best = rank::complete_best(hist, ctx_cmds, &args.prefix)
+        let best = rank::complete_best(&hist, &ctx_cmds, &args.prefix)
             .or_else(|| paths::complete(&args.prefix, &cwd, &home));
         if let Some(command) = best {
             println!("{command}");
@@ -447,7 +454,7 @@ mod tests {
     fn init_script_bakes_in_binary_path() {
         let s = init_script(Some(Path::new("/opt/x y/cmdsuggest")), false);
         assert!(s.starts_with("CMDSUGGEST_BIN=${CMDSUGGEST_BIN:-'/opt/x y/cmdsuggest'}\n"));
-        assert!(s.contains("_cmdsuggest_paint"));
+        assert!(s.contains("_cmdsuggest_edit"));
         assert!(!s.contains("_cmdsuggest_widget_pick"));
     }
 

@@ -70,15 +70,21 @@ Set in `~/.bashrc` before the `eval` line:
 | Variable | Default | |
 |---|---|---|
 | `CMDSUGGEST_DIM` | `$'\e[2m'` (faint) | try `$'\e[90m'` if your terminal ignores faint |
-| `CMDSUGGEST_DELAY` | `0.02` | seconds before the ghost is painted |
 | `CMDSUGGEST_IGNORE` | empty | colon-separated globs never suggested, like `HISTIGNORE`, e.g. `'*TOKEN=*:*password*'` |
 | `CMDSUGGEST_LOG` | `~/.local/share/cmdsuggest/log` | run log path |
 | `CMDSUGGEST_RECORD` | `1` | `0` stops writing the run log |
 | `CMDSUGGEST_BIN` | path baked in by `init` | binary to call |
 
-Limits: a ghost that would run past the screen edge is cut off there. Keys you
-bound to a macro or with `bind -x` (fzf's Ctrl-R, for one) do not drop the
-ghost first.
+How it draws: at each prompt a small line editor built into the binary takes
+the line. It handles typing, cursor and word moves, Backspace/Delete, Ctrl-K/U/W/Y,
+Ctrl-T, history (Up/Down, Ctrl-P/N), paste, Enter and Ctrl-C itself, and redraws
+only what changed, so the cursor never jumps. Other keys (Tab, Ctrl-R, Ctrl-L,
+your own bindings) go to readline as usual; Tab and Ctrl-L come back to the
+editor afterwards.
+
+Limits: emacs mode only (`set -o vi` turns it off). A ghost longer than the
+rest of the screen row is cut off there. After Ctrl-R, or a multi-line command
+from history or paste, plain readline edits the line until the next prompt.
 
 ## CLI
 
