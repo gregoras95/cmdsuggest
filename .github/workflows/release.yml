@@ -59,5 +59,11 @@ jobs:
         # copy (after checking its sha256), never the one on main.
         run: |
           sha256sum install.sh > install.sh.sha256
-          gh release create "$GITHUB_REF_NAME" cmdsuggest-* install.sh install.sh.sha256 \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          files=(cmdsuggest-* install.sh install.sh.sha256)
+          # A moved tag (git tag -f) replaces the existing release's files.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
