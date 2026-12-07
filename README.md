@@ -1,7 +1,7 @@
 # cmdsuggest
 
 Inline command suggestions for **bash**, ranked from your shell history + current
-directory. Zero deps, ~330 KB, instant. Nothing runs until you press Enter.
+directory. Zero deps, ~480 KB, instant. Nothing runs until you press Enter.
 
 ## Usage
 
@@ -95,4 +95,5 @@ cmdsuggest init bash [--picker]        # print bash setup for eval
 cmdsuggest setup [--picker]            # add the eval line to ~/.bashrc
 cmdsuggest setup --uninstall           # remove it
 cmdsuggest update [--version vX.Y.Z]   # rerun the latest release's installer
+cmdsuggest --version
 ```
