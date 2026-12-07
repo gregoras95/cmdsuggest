@@ -240,7 +240,9 @@ fn hex(bytes: &[u8]) -> String {
 
 fn unhex(s: &str) -> Vec<u8> {
     let s = s.as_bytes();
-    s.chunks_exact(2)
+    s.as_chunks::<2>()
+        .0
+        .iter()
         .filter_map(|p| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok())
         .filter(|&b| b != 0)
         .collect()
